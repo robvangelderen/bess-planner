@@ -1,50 +1,72 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import type { PlacedObject } from '@/types/domain'
+import { buildFencePathSegments } from '@/domain/fencePathSegments'
+import { createFencePanelMeterUVGeometry } from '@/features/planner/render/meshes/fencePanelMeterUVGeometry'
+import { useFenceOptionalTextures } from '@/features/planner/materials/useFenceOptionalTextures'
 
-type Segment = { mid: [number, number]; len: number; yaw: number }
+type FenceObj = Extract<PlacedObject, { kind: 'fence' }>
 
-function buildSegments(points: Array<[number, number]>, closed: boolean): Segment[] {
-  const segs: Segment[] = []
-  const n = points.length
-  const max = closed ? n : n - 1
-  for (let i = 0; i < max; i++) {
-    const a = points[i]
-    const b = points[(i + 1) % n]
-    const dx = b[0] - a[0]
-    const dz = b[1] - a[1]
-    const len = Math.hypot(dx, dz)
-    if (len < 1e-4) continue
-    const mid: [number, number] = [a[0] + dx / 2, a[1] + dz / 2]
-    const yaw = Math.atan2(dx, dz) // rotate around Y; z-forward convention
-    segs.push({ mid, len, yaw })
-  }
-  return segs
+export function FenceMesh(props: { obj: PlacedObject; selected: boolean; proxyOnly: boolean }) {
+  if (props.obj.kind !== 'fence') return null
+  return <FenceMeshImpl {...props} obj={props.obj} />
 }
 
-export function FenceMesh({
-  obj,
-  selected,
-  proxyOnly,
-}: {
-  obj: PlacedObject
-  selected: boolean
-  proxyOnly: boolean
-}) {
-  if (obj.kind !== 'fence') return null
-  const { path, heightM, thicknessM, color } = obj.fence
+function FenceMeshImpl({ obj, selected, proxyOnly }: { obj: FenceObj; selected: boolean; proxyOnly: boolean }) {
+  const { path, heightM, thicknessM, color, showTexture } = obj.fence
+  const useTexture = showTexture !== false
+  const { diffuseMap, opacityMap } = useFenceOptionalTextures()
 
-  const segments = useMemo(() => buildSegments(path.points, path.closed), [path.points, path.closed])
-  const materialColor = selected && !proxyOnly ? '#fbbf24' : (color ?? '#9ca3af')
+  const segments = useMemo(() => buildFencePathSegments(path.points, path.closed), [path.points, path.closed])
+
+  const panelGeometries = useMemo(
+    () => segments.map((s) => createFencePanelMeterUVGeometry(thicknessM, heightM, s.len)),
+    [segments, thicknessM, heightM],
+  )
+
+  useEffect(
+    () => () => {
+      for (const g of panelGeometries) g.dispose()
+    },
+    [panelGeometries],
+  )
+
+  const material = useMemo(() => {
+    const baseColor = color ?? '#9ca3af'
+    const map = useTexture ? diffuseMap ?? undefined : undefined
+    const alphaMap = useTexture ? opacityMap ?? undefined : undefined
+    const hasOpacity = useTexture && Boolean(opacityMap)
+    return new THREE.MeshStandardMaterial({
+      color: map ? '#ffffff' : baseColor,
+      map,
+      alphaMap,
+      transparent: hasOpacity,
+      alphaTest: hasOpacity ? 0.35 : 0,
+      roughness: 0.9,
+      metalness: 0.05,
+    })
+  }, [color, diffuseMap, opacityMap, useTexture])
+
+  useEffect(() => () => material.dispose(), [material])
+
+  const edgeGeometries = useMemo(() => panelGeometries.map((g) => new THREE.EdgesGeometry(g)), [panelGeometries])
+  useEffect(
+    () => () => {
+      for (const eg of edgeGeometries) eg.dispose()
+    },
+    [edgeGeometries],
+  )
 
   return (
     <group>
       {segments.map((s, idx) => (
-        <group key={idx} position={[s.mid[0], heightM / 2, s.mid[1]]} rotation={[0, s.yaw, 0]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[thicknessM, heightM, s.len]} />
-            <meshStandardMaterial color={materialColor} roughness={0.9} metalness={0.05} />
-          </mesh>
+        <group key={`${idx}-${s.len}`} position={[s.mid[0], heightM / 2, s.mid[1]]} rotation={[0, s.yaw, 0]}>
+          <mesh castShadow receiveShadow geometry={panelGeometries[idx]} material={material} />
+          {selected && !proxyOnly && edgeGeometries[idx] ? (
+            <lineSegments geometry={edgeGeometries[idx]}>
+              <lineBasicMaterial color="#fbbf24" transparent opacity={0.95} depthTest />
+            </lineSegments>
+          ) : null}
         </group>
       ))}
 
@@ -57,4 +79,3 @@ export function FenceMesh({
     </group>
   )
 }
-

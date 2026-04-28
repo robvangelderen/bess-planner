@@ -1,13 +1,13 @@
 import { TransformControls } from '@react-three/drei'
+import type { ThreeEvent } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import * as THREE from 'three'
-import { useAppStore } from '@/store/store'
+import { useAppStore, type ToolMode } from '@/store/store'
 import type { Id, PlacedObject, Transform } from '@/types/domain'
+import { BESS_SELECTABLE_ID } from '@/features/planner/aiPasses/plannerUserData'
 import { ObjectRenderer } from '@/features/planner/render/ObjectRenderer'
 import { useShiftHeld } from '@/hooks/useShiftHeld'
-
-const BESS_SELECTABLE_ID = 'bessSelectableId' as const
 
 function selectableIdFromHit(hit: THREE.Object3D | undefined): Id | null {
   let o: THREE.Object3D | null = hit ?? null
@@ -32,7 +32,6 @@ export function SceneObjects({ onGizmoDragStateChange }: { onGizmoDragStateChang
 
   const beginInteraction = useAppStore((s) => s.beginInteraction)
   const endInteraction = useAppStore((s) => s.endInteraction)
-  const setObjectsTransformsLive = useAppStore((s) => s.setObjectsTransformsLive)
   const duplicateSelected = useAppStore((s) => s.duplicateSelected)
 
   const shiftHeld = useShiftHeld()
@@ -94,9 +93,10 @@ export function SceneObjects({ onGizmoDragStateChange }: { onGizmoDragStateChang
           showZ={gizmoMode === 'translate'}
           translationSnap={grid.snapEnabled ? grid.sizeMeters : undefined}
           rotationSnap={grid.snapEnabled ? (grid.snapRotationDeg * Math.PI) / 180 : undefined}
-          onMouseDown={() => {
-            const didShiftInPlaceDup =
-              gizmoMode === 'translate' && shiftHeld.current && selectedIds.length === 1
+          onMouseDown={(e) => {
+            const pe = e as ThreeEvent<PointerEvent> | undefined
+            const shift = Boolean(pe?.shiftKey || pe?.nativeEvent?.shiftKey || shiftHeld.current)
+            const didShiftInPlaceDup = gizmoMode === 'translate' && shift && selectedIds.length >= 1
             if (didShiftInPlaceDup) {
               flushSync(() => duplicateSelected({ inPlace: true }))
             }
@@ -167,7 +167,7 @@ function SelectableObject({
 }: {
   obj: PlacedObject
   selected: boolean
-  tool: 'select' | 'fenceDraw' | 'surfaceDraw' | 'solarDraw'
+  tool: ToolMode
   onGroupRef: (g: THREE.Group | null) => void
   onSelect: (e: any) => void
 }) {

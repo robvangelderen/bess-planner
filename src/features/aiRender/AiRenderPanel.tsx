@@ -1,12 +1,16 @@
 import { useCallback, useMemo, useState } from 'react'
 import { buildSceneManifest } from '@/ai/sceneManifest'
-import { requestRealisticRender } from '@/ai/realisticRenderClient'
+import { requestRealisticRender, type AiRenderGeometryPasses } from '@/ai/realisticRenderClient'
 import {
   buildRealisticRenderSystemPrompt,
   buildRealisticRenderUserPrompt,
+  buildStructuredGeometryPassInstructions,
   REALISTIC_RENDER_NEGATIVE_PROMPT,
 } from '@/ai/realisticRenderPrompt'
-import { viewportCaptureApi } from '@/features/planner/viewportCapture'
+import {
+  DEFAULT_AI_RENDER_REFERENCE_YAWS_DEG,
+  viewportCaptureApi,
+} from '@/features/planner/viewportCapture'
 import { useAppStore } from '@/store/store'
 import { downloadDataUrl } from '@/utils/files'
 
@@ -24,6 +28,9 @@ export function AiRenderPanel() {
     }
   })
   const [strength, setStrength] = useState(0.42)
+  const [multiAngleReferences, setMultiAngleReferences] = useState(true)
+  const [structuredGeometryPasses, setStructuredGeometryPasses] = useState(true)
+  const [highApiQuality, setHighApiQuality] = useState(false)
   const [includeManifest, setIncludeManifest] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -67,16 +74,53 @@ export function AiRenderPanel() {
     setError(null)
     setResultUrl(null)
     try {
-      const image = snap('png')
-      const userPrompt = buildRealisticRenderUserPrompt(manifest, hints, strength)
+      const passFn = viewportCaptureApi.captureAiGeometryPasses
+      let image = snap('png')
+      let passes: AiRenderGeometryPasses | undefined
+
+      if (structuredGeometryPasses && passFn) {
+        const b = passFn('png')
+        image = b.beauty
+        passes = {
+          depth: b.depth,
+          objectId: b.objectId,
+          objectMask: b.objectMask,
+          normals: b.normals,
+        }
+      } else {
+        passes = undefined
+      }
+
+      const captureRefs = viewportCaptureApi.snapshotWithReferenceYaws
+      let referenceImages: string[] | undefined
+      if (multiAngleReferences && captureRefs) {
+        const orbitShots = captureRefs('png', [...DEFAULT_AI_RENDER_REFERENCE_YAWS_DEG])
+        if (!(structuredGeometryPasses && passFn)) {
+          image = orbitShots[0] ?? snap('png')
+        }
+        referenceImages = orbitShots.length > 1 ? orbitShots.slice(1) : undefined
+      } else if (!(structuredGeometryPasses && passFn)) {
+        image = snap('png')
+        referenceImages = undefined
+      } else {
+        referenceImages = undefined
+      }
+
+      let userPrompt = buildRealisticRenderUserPrompt(manifest, hints, strength)
+      if (passes) {
+        userPrompt += `\n\n${buildStructuredGeometryPassInstructions()}`
+      }
       const systemPrompt = buildRealisticRenderSystemPrompt()
       const out = await requestRealisticRender(endpoint, {
         image,
+        passes,
+        referenceImages,
         prompt: userPrompt,
         systemPrompt,
         negativePrompt: REALISTIC_RENDER_NEGATIVE_PROMPT,
         sceneManifest: includeManifest ? manifest : { omitted: true },
         strength,
+        renderQualityTier: highApiQuality ? 'high' : 'standard',
       })
       setResultUrl(out)
     } catch (e) {
@@ -91,8 +135,8 @@ export function AiRenderPanel() {
       <div className="border-b border-neutral-800 p-3">
         <div className="text-sm font-semibold">AI realistic render</div>
         <div className="mt-1 text-xs text-neutral-400">
-          Geometry and spacing stay fixed; prompts steer materials and mood only. Use a server-side proxy — do not put API keys in the
-          client.
+          Optional depth / crypto-ID / object mask / normals passes give the model structured geometry truth (permit-style counts). Ground
+          stays conservative; only user-placed assets are fully enhanced. Use a server-side proxy — never ship API keys in the client.
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-auto p-3 text-xs">
@@ -131,6 +175,36 @@ export function AiRenderPanel() {
             onChange={(e) => setIncludeManifest(e.target.checked)}
           />
           Attach scene manifest (object kinds, hints, counts) to the request
+        </label>
+
+        <label className="flex cursor-pointer items-center gap-2 text-neutral-200">
+          <input
+            type="checkbox"
+            className="rounded border-neutral-600 bg-neutral-950"
+            checked={structuredGeometryPasses}
+            onChange={(e) => setStructuredGeometryPasses(e.target.checked)}
+          />
+          Structured geometry passes (depth, object-ID matte, object mask, normals — larger payload, best layout lock)
+        </label>
+
+        <label className="flex cursor-pointer items-center gap-2 text-neutral-200">
+          <input
+            type="checkbox"
+            className="rounded border-neutral-600 bg-neutral-950"
+            checked={multiAngleReferences}
+            onChange={(e) => setMultiAngleReferences(e.target.checked)}
+          />
+          Multi-angle reference captures (±22° orbit; helps lock geometry; more image tokens)
+        </label>
+
+        <label className="flex cursor-pointer items-center gap-2 text-neutral-200">
+          <input
+            type="checkbox"
+            className="rounded border-neutral-600 bg-neutral-950"
+            checked={highApiQuality}
+            onChange={(e) => setHighApiQuality(e.target.checked)}
+          />
+          High API quality (pricier: forces top image tier on the proxy)
         </label>
 
         <div className="space-y-2 rounded-md border border-neutral-800 bg-neutral-900 p-3">

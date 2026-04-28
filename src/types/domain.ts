@@ -149,6 +149,8 @@ export type FenceObject = BasePlacedObject & {
     heightM: number
     thicknessM: number
     color?: HexColor
+    /** When false, fence panels use solid color only (no optional PNG textures). Default true when omitted. */
+    showTexture?: boolean
   }
 }
 
@@ -173,6 +175,8 @@ export type SurfaceObject = BasePlacedObject & {
   surface: {
     path: FencePath
     color?: HexColor
+    /** Solid height (m) when >0; fill is extruded upward without stretching the top cap UVs. */
+    extrudeDepthM?: number
     /** Fill alpha (0–1). */
     opacity?: number
     /** Instanced scatter foliage visibility for this surface only. Default true when omitted. */

@@ -1,5 +1,6 @@
 import { Line } from '@react-three/drei'
 import { useMemo } from 'react'
+import { BESS_AI_PASS_EXCLUDE } from '@/features/planner/aiPasses/plannerUserData'
 import { useAppStore } from '@/store/store'
 
 export function SolarDraftPreview() {
@@ -28,7 +29,7 @@ export function SolarDraftPreview() {
   if (!hasCommitted && preview === null) return null
 
   return (
-    <group>
+    <group userData={{ [BESS_AI_PASS_EXCLUDE]: true }}>
       {points.map(([x, z], idx) => (
         <mesh key={`sol-${idx}`} position={[x, 0.03, z]}>
           <sphereGeometry args={[0.12, 12, 10]} />

@@ -13,11 +13,14 @@ export function usePlannerShortcuts() {
   const clearFenceDraft = useAppStore((s) => s.clearFenceDraft)
   const clearSurfaceDraft = useAppStore((s) => s.clearSurfaceDraft)
   const clearSolarDraft = useAppStore((s) => s.clearSolarDraft)
+  const clearMeasureDraft = useAppStore((s) => s.clearMeasureDraft)
+  const finishMeasure = useAppStore((s) => s.finishMeasure)
   const setGizmoMode = useAppStore((s) => s.setGizmoMode)
   const tool = useAppStore((s) => s.ui.tool)
   const fenceDraftPoints = useAppStore((s) => s.ui.fenceDraft?.points.length ?? 0)
   const surfaceDraftPoints = useAppStore((s) => s.ui.surfaceDraft?.points.length ?? 0)
   const solarDraftPoints = useAppStore((s) => s.ui.solarDraft?.points.length ?? 0)
+  const measureDraftPoints = useAppStore((s) => s.ui.measureDraft?.points.length ?? 0)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -50,12 +53,14 @@ export function usePlannerShortcuts() {
         clearFenceDraft()
         clearSurfaceDraft()
         clearSolarDraft()
+        clearMeasureDraft()
         return
       }
       if (e.key === 'Enter') {
         if (tool === 'fenceDraw' && fenceDraftPoints >= 2) finishFence({ closed: true, force: true })
         if (tool === 'surfaceDraw' && surfaceDraftPoints >= 3) finishSurface({ closed: true, force: true })
         if (tool === 'solarDraw' && solarDraftPoints >= 3) finishSolarArea({ closed: true, force: true })
+        if (tool === 'measureDraw' && measureDraftPoints >= 3) finishMeasure({ closed: true, force: true })
         return
       }
       if (e.key.toLowerCase() === 'f') {
@@ -68,6 +73,11 @@ export function usePlannerShortcuts() {
       }
       if (e.key.toLowerCase() === 'p' && !meta) {
         setTool('solarDraw')
+        return
+      }
+      if (e.key.toLowerCase() === 'm' && !meta) {
+        if (tool === 'measureDraw') setTool('select')
+        else setTool('measureDraw')
         return
       }
       if (e.key.toLowerCase() === 'v') {
@@ -91,11 +101,14 @@ export function usePlannerShortcuts() {
     clearFenceDraft,
     clearSurfaceDraft,
     clearSolarDraft,
+    clearMeasureDraft,
+    finishMeasure,
     setGizmoMode,
     tool,
     fenceDraftPoints,
     surfaceDraftPoints,
     solarDraftPoints,
+    measureDraftPoints,
   ])
 }
 

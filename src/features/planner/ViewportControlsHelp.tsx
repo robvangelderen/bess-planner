@@ -20,7 +20,7 @@ export function ViewportControlsHelp() {
       {open ? (
         <div className="pointer-events-auto mt-2 w-[320px] rounded-md border border-neutral-800 bg-neutral-950/90 p-3 text-xs text-neutral-200 shadow-xl backdrop-blur">
           <div className="flex items-center justify-between">
-            <div className="text-sm font-semibold">Controls (3ds Max-style)</div>
+            <div className="text-sm font-semibold">Viewport controls</div>
             <button className="text-neutral-400 hover:text-neutral-200" onClick={() => setOpen(false)}>
               Close
             </button>
@@ -78,7 +78,7 @@ export function ViewportControlsHelp() {
           </div>
 
           <div className="mt-3 text-[11px] text-neutral-400">
-            Note: Exact modifier behavior varies by browser/OS; this mapping is implemented by switching controls while Alt is held.
+            In fence / surface / solar tools, right-drag does not orbit so the same button can finish the path (see tool hints).
           </div>
         </div>
       ) : null}

@@ -55,6 +55,7 @@ export function AssetLibraryPanel() {
         <div className="text-sm font-semibold">Asset Library</div>
         <div className="mt-2 flex gap-2">
           <button
+            type="button"
             className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs hover:bg-neutral-800"
             onClick={() => inputRef.current?.click()}
           >

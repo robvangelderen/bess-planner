@@ -40,7 +40,6 @@ function ObjectProperties({ obj }: { obj: PlacedObject }) {
   const updateObjectTransform = useAppStore((s) => s.updateObjectTransform)
   const pushUndoSnapshot = useAppStore((s) => s.pushUndoSnapshot)
   const scatterFoliageForSurface = useAppStore((s) => s.scatterFoliageForSurface)
-
   const panelRef = useRef<HTMLDivElement>(null)
   const undoChunkRef = useRef(false)
 
@@ -196,6 +195,20 @@ function ObjectProperties({ obj }: { obj: PlacedObject }) {
             }
           />
           <LabeledInput label="Closed path" value={String(obj.fence.path.closed)} readOnly />
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300">
+            <input
+              type="checkbox"
+              checked={obj.fence.showTexture !== false}
+              onChange={(e) =>
+                uo((o) =>
+                  o.kind === 'fence'
+                    ? { ...o, fence: { ...o.fence, showTexture: e.target.checked ? true : false } }
+                    : o,
+                )
+              }
+            />
+            Show texture
+          </label>
           <AppearanceColorRow
             label="Color"
             value={obj.fence.color}
@@ -275,6 +288,21 @@ function ObjectProperties({ obj }: { obj: PlacedObject }) {
                 uo( (o) => (o.kind === 'surface' ? { ...o, surface: { ...o.surface, opacity: v } } : o))
               }
             />
+            <LabeledNumber
+              label="Extrude (m)"
+              value={obj.surface.extrudeDepthM ?? 0}
+              step={0.1}
+              min={0}
+              max={80}
+              onChange={(v) =>
+                uo( (o) =>
+                  o.kind === 'surface' ? { ...o, surface: { ...o.surface, extrudeDepthM: Math.max(0, v) } } : o,
+                )
+              }
+            />
+            <div className="text-[11px] text-neutral-400">
+              0 = flat fill on the ground. Larger values build a solid extrusion upward.
+            </div>
           </Section>
           <Section title="Foliage scatter">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-200">

@@ -2,6 +2,7 @@ import { Grid } from '@react-three/drei'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useAppStore } from '@/store/store'
+import { BESS_AI_GEOMETRY_ROLE } from '@/features/planner/aiPasses/plannerUserData'
 import { useGroundTextureUrl } from '@/loaders/groundTextureUrl'
 import { DEG2RAD } from '@/domain/math'
 
@@ -78,6 +79,7 @@ export function PlannerGround({ sizeMeters }: { sizeMeters: number }) {
   useLayoutEffect(() => {
     const m = baseMeshRef.current
     if (!m) return
+    ;(m.userData as Record<string, unknown>)[BESS_AI_GEOMETRY_ROLE] = 'ground'
     const orig = m.raycast.bind(m)
     m.raycast = noopRaycast
     return () => {
@@ -88,6 +90,7 @@ export function PlannerGround({ sizeMeters }: { sizeMeters: number }) {
   useLayoutEffect(() => {
     const m = aerialMeshRef.current
     if (!m) return
+    ;(m.userData as Record<string, unknown>)[BESS_AI_GEOMETRY_ROLE] = 'ground'
     const orig = m.raycast.bind(m)
     m.raycast = noopRaycast
     return () => {
@@ -98,6 +101,7 @@ export function PlannerGround({ sizeMeters }: { sizeMeters: number }) {
   useLayoutEffect(() => {
     const m = gridMeshRef.current
     if (!m || !gridEnabled) return
+    ;(m.userData as Record<string, unknown>)[BESS_AI_GEOMETRY_ROLE] = 'grid'
     const orig = m.raycast.bind(m)
     m.raycast = noopRaycast
     return () => {

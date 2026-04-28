@@ -20,10 +20,6 @@ const _mAlign = new THREE.Matrix4()
 const _mTilt = new THREE.Matrix4()
 const _mRot = new THREE.Matrix4()
 
-/**
- * Same XZ basis as {@link computeSolarPanelCentersInFootprint}: +X = column (width), +Z = row (depth).
- * Maps the box so width lies on û and depth on v̂ (row / “spline” tangent), then tilts about width û.
- */
 function panelOrientationQuat(layoutRad: number, tiltDeg: number, out: THREE.Quaternion): THREE.Quaternion {
   const c = Math.cos(layoutRad)
   const s = Math.sin(layoutRad)
@@ -35,16 +31,14 @@ function panelOrientationQuat(layoutRad: number, tiltDeg: number, out: THREE.Qua
   return out.setFromRotationMatrix(_mRot)
 }
 
-export function SolarArrayMesh({
-  obj,
-  selected,
-  proxyOnly,
-}: {
-  obj: PlacedObject
-  selected: boolean
-  proxyOnly: boolean
-}) {
-  if (obj.kind !== 'solarArray') return null
+type SolarObj = Extract<PlacedObject, { kind: 'solarArray' }>
+
+export function SolarArrayMesh(props: { obj: PlacedObject; selected: boolean; proxyOnly: boolean }) {
+  if (props.obj.kind !== 'solarArray') return null
+  return <SolarArrayMeshImpl {...props} obj={props.obj} />
+}
+
+function SolarArrayMeshImpl({ obj, selected, proxyOnly }: { obj: SolarObj; selected: boolean; proxyOnly: boolean }) {
   const {
     rows,
     cols,
@@ -60,11 +54,6 @@ export function SolarArrayMesh({
   const footprintActive = Boolean(footprint?.closed && footprint.points.length >= 3)
   const layoutRad = panelLayoutRotationYDeg * DEG2RAD
 
-  const footprintPointsKey = useMemo(() => {
-    if (!footprint?.closed || !footprint.points.length) return ''
-    return footprint.points.map((p) => `${p[0]},${p[1]}`).join('|')
-  }, [footprint])
-
   const centers = useMemo(() => {
     if (!footprintActive || !footprint) return null
     return computeSolarPanelCentersInFootprint(
@@ -74,7 +63,7 @@ export function SolarArrayMesh({
       gapM,
       layoutRad,
     )
-  }, [footprintActive, footprint, footprintPointsKey, panelWidthM, panelDepthM, gapM, layoutRad])
+  }, [footprintActive, footprint, panelWidthM, panelDepthM, gapM, layoutRad])
 
   const nRect = Math.max(0, rows) * Math.max(0, cols)
   const nFootprint = centers?.length ?? 0
@@ -82,62 +71,79 @@ export function SolarArrayMesh({
   const instanceBuffer = Math.max(1, nPanels)
 
   const ref = useRef<THREE.InstancedMesh>(null)
+  const wireRef = useRef<THREE.InstancedMesh>(null)
 
   const geom = useMemo(() => new THREE.BoxGeometry(panelWidthM, 0.06, panelDepthM), [panelWidthM, panelDepthM])
   const mat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: selected && !proxyOnly ? '#fbbf24' : (color ?? '#22c55e'),
+        color: color ?? '#22c55e',
         roughness: 0.9,
         metalness: 0.05,
       }),
-    [selected, proxyOnly, color],
+    [color],
+  )
+
+  const wireMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: '#fbbf24',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      }),
+    [],
   )
 
   const outlinePoints = useMemo(() => {
     if (!footprintActive || !footprint || footprint.points.length < 2) return null
     return footprintPolyline3d(footprint.points, 0.04)
-  }, [footprintActive, footprintPointsKey, footprint])
+  }, [footprintActive, footprint])
 
   useLayoutEffect(() => {
     const mesh = ref.current
+    const wire = wireRef.current
     if (!mesh) return
     const m = new THREE.Matrix4()
     const qPanel = new THREE.Quaternion()
     const scale = new THREE.Vector3(1, 1, 1)
     panelOrientationQuat(layoutRad, tiltDeg, qPanel)
 
-    if (footprintActive && centers) {
-      if (centers.length === 0) {
-        mesh.count = 0
+    const apply = (inst: THREE.InstancedMesh | null) => {
+      if (!inst) return
+      if (footprintActive && centers) {
+        if (centers.length === 0) {
+          inst.count = 0
+        } else {
+          let i = 0
+          for (const [x, z] of centers) {
+            m.compose(new THREE.Vector3(x, 0.03, z), qPanel, scale)
+            inst.setMatrixAt(i++, m)
+          }
+          inst.count = centers.length
+        }
       } else {
-        let i = 0
-        for (const [x, z] of centers) {
-          m.compose(new THREE.Vector3(x, 0.03, z), qPanel, scale)
-          mesh.setMatrixAt(i++, m)
+        const wTot = cols * panelWidthM + Math.max(0, cols - 1) * gapM
+        const dTot = rows * panelDepthM + Math.max(0, rows - 1) * gapM
+        const ox = -wTot / 2 + panelWidthM / 2
+        const oz = -dTot / 2 + panelDepthM / 2
+        let idx = 0
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const x = ox + c * (panelWidthM + gapM)
+            const z = oz + r * (panelDepthM + gapM)
+            m.compose(new THREE.Vector3(x, 0.03, z), qPanel, scale)
+            inst.setMatrixAt(idx++, m)
+          }
         }
-        mesh.count = centers.length
+        inst.count = nRect
       }
-    } else {
-      const wTot = cols * panelWidthM + Math.max(0, cols - 1) * gapM
-      const dTot = rows * panelDepthM + Math.max(0, rows - 1) * gapM
-      const ox = -wTot / 2 + panelWidthM / 2
-      const oz = -dTot / 2 + panelDepthM / 2
-      let idx = 0
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const x = ox + c * (panelWidthM + gapM)
-          const z = oz + r * (panelDepthM + gapM)
-          m.compose(new THREE.Vector3(x, 0.03, z), qPanel, scale)
-          mesh.setMatrixAt(idx++, m)
-        }
-      }
-      mesh.count = nRect
+      inst.instanceMatrix.needsUpdate = true
     }
 
-    mesh.instanceMatrix.needsUpdate = true
-    // `geom` / `mat` / `instanceBuffer` must be deps: when `args` change, R3F replaces the InstancedMesh and
-    // instance matrices must be rewritten or every instance stays at identity (one pile at the pivot).
+    apply(mesh)
+    apply(wire)
   }, [
     rows,
     cols,
@@ -149,9 +155,6 @@ export function SolarArrayMesh({
     centers,
     layoutRad,
     nRect,
-    selected,
-    proxyOnly,
-    color,
     geom,
     mat,
     instanceBuffer,
@@ -171,6 +174,9 @@ export function SolarArrayMesh({
       ) : null}
 
       <instancedMesh ref={ref} args={[geom, mat, instanceBuffer]} castShadow receiveShadow />
+      {selected && !proxyOnly ? (
+        <instancedMesh ref={wireRef} args={[geom, wireMat, instanceBuffer]} frustumCulled={false} />
+      ) : null}
     </group>
   )
 }

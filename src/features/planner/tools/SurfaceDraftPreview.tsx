@@ -1,5 +1,6 @@
 import { Line } from '@react-three/drei'
 import { useMemo } from 'react'
+import { BESS_AI_PASS_EXCLUDE } from '@/features/planner/aiPasses/plannerUserData'
 import { useAppStore } from '@/store/store'
 
 export function SurfaceDraftPreview() {
@@ -24,17 +25,30 @@ export function SurfaceDraftPreview() {
 
   const hasCommitted = points.length > 0
   const showPreviewOnly = !hasCommitted && preview !== null
+  const canClose = points.length >= 3
 
   if (!hasCommitted && preview === null) return null
 
   return (
-    <group>
-      {points.map(([x, z], idx) => (
-        <mesh key={`sv-${idx}`} position={[x, 0.03, z]}>
-          <sphereGeometry args={[0.12, 12, 10]} />
-          <meshBasicMaterial color="#86efac" />
-        </mesh>
-      ))}
+    <group userData={{ [BESS_AI_PASS_EXCLUDE]: true }}>
+      {points.map(([x, z], idx) => {
+        const isFirst = idx === 0
+        const ring = isFirst && canClose
+        return (
+          <group key={`sv-${idx}`} position={[x, 0.03, z]}>
+            <mesh>
+              <sphereGeometry args={[isFirst && canClose ? 0.14 : 0.12, 12, 10]} />
+              <meshBasicMaterial color={isFirst && canClose ? '#fde047' : '#86efac'} />
+            </mesh>
+            {ring ? (
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[0.22, 0.34, 28]} />
+                <meshBasicMaterial color="#fde047" transparent opacity={0.55} depthWrite={false} />
+              </mesh>
+            ) : null}
+          </group>
+        )
+      })}
 
       {preview ? (
         <mesh position={[preview[0], 0.035, preview[1]]}>

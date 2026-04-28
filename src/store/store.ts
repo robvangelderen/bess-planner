@@ -5,8 +5,17 @@ import { createId } from '@/domain/ids'
 import { resolveFenceVertexXZ, snapPositionXZ, snapRotationY } from '@/domain/math'
 import { generateScatterXZSamples } from '@/domain/surfaceScatter'
 import { createSolarArrayObject } from '@/domain/objectFactories'
+import { allocateDuplicateDisplayName } from '@/domain/placedObjectDuplicateName'
+import { polygonAreaHectares, polylineLengthM } from '@/domain/measureGeometry'
 
-type ToolMode = 'select' | 'fenceDraw' | 'surfaceDraw' | 'solarDraw'
+export type ToolMode = 'select' | 'fenceDraw' | 'surfaceDraw' | 'solarDraw' | 'measureDraw'
+
+export type MeasureOverlayState = {
+  points: Array<[number, number]>
+  closed: boolean
+  pathLengthM: number
+  areaHa: number | null
+}
 
 type PolygonDraft = {
   points: Array<[number, number]> // x,z
@@ -28,6 +37,8 @@ type UIState = {
   fenceDraft: FenceDraft | null
   surfaceDraft: SurfaceDraft | null
   solarDraft: PolygonDraft | null
+  measureDraft: PolygonDraft | null
+  measureOverlay: MeasureOverlayState | null
   lastSavedProjectId: Id | null
   interacting: boolean
   viewportTheme: 'dark' | 'light'
@@ -35,6 +46,8 @@ type UIState = {
   cameraRig: 'planner' | 'free'
   /** Set by welcome screen; TopBar opens the load dropdown then clears this flag. */
   loadPanelRequested: boolean
+  /** Applies to new fences created while the fence tool is active. */
+  fenceDrawShowTexture: boolean
 }
 
 export type AppState = {
@@ -53,6 +66,7 @@ export type AppState = {
 
   setTool: (tool: ToolMode) => void
   setGizmoMode: (mode: UIState['gizmoMode']) => void
+  setFenceDrawShowTexture: (show: boolean) => void
   clearFenceDraft: () => void
   setFenceDraftPreview: (xz: [number, number] | null) => void
   addFencePoint: (x: number, z: number) => void
@@ -65,6 +79,10 @@ export type AppState = {
   setSolarDraftPreview: (xz: [number, number] | null) => void
   addSolarPoint: (x: number, z: number) => void
   finishSolarArea: (opts?: { closed?: boolean; force?: boolean }) => void
+  setMeasureDraftPreview: (xz: [number, number] | null) => void
+  addMeasurePoint: (x: number, z: number) => void
+  finishMeasure: (opts?: { closed?: boolean; force?: boolean }) => void
+  clearMeasureDraft: () => void
   scatterFoliageForSurface: (surfaceId: Id) => void
 
   selectOnly: (id: Id | null) => void
@@ -129,12 +147,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     fenceDraft: null,
     surfaceDraft: null,
     solarDraft: null,
+    measureDraft: null,
+    measureOverlay: null,
     lastSavedProjectId: null,
     interacting: false,
     viewportTheme: 'light',
     orbitTarget: 'world',
     cameraRig: 'planner',
     loadPanelRequested: false,
+    fenceDrawShowTexture: true,
   },
 
   requestLoadPanel: () => set((s) => ({ ui: { ...s.ui, loadPanelRequested: true } })),
@@ -150,12 +171,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         fenceDraft: null,
         surfaceDraft: null,
         solarDraft: null,
+        measureDraft: null,
+        measureOverlay: null,
         lastSavedProjectId: null,
         interacting: false,
         viewportTheme: 'light',
         orbitTarget: 'world',
         cameraRig: 'planner',
         loadPanelRequested: false,
+        fenceDrawShowTexture: true,
       },
     }))
   },
@@ -170,7 +194,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         objects: {},
         selection: { selectedIds: [] },
       },
-      ui: { ...ui, fenceDraft: null, surfaceDraft: null, solarDraft: null, tool: 'select' },
+      ui: {
+        ...ui,
+        fenceDraft: null,
+        surfaceDraft: null,
+        solarDraft: null,
+        measureDraft: null,
+        measureOverlay: null,
+        tool: 'select',
+      },
     }))
   },
 
@@ -178,7 +210,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     set(() => ({
       project,
       history: { past: [], future: [] },
-      ui: { ...get().ui, fenceDraft: null, surfaceDraft: null, solarDraft: null, tool: 'select' },
+      ui: {
+        ...get().ui,
+        fenceDraft: null,
+        surfaceDraft: null,
+        solarDraft: null,
+        measureDraft: null,
+        measureOverlay: null,
+        tool: 'select',
+      },
     }))
   },
 
@@ -199,7 +239,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         past: history.past.slice(0, -1),
         future: [cloneProject(project), ...history.future],
       },
-      ui: { ...get().ui, fenceDraft: null, surfaceDraft: null, solarDraft: null, tool: 'select' },
+      ui: {
+        ...get().ui,
+        fenceDraft: null,
+        surfaceDraft: null,
+        solarDraft: null,
+        measureDraft: null,
+        measureOverlay: null,
+        tool: 'select',
+      },
     }))
   },
 
@@ -213,21 +261,43 @@ export const useAppStore = create<AppState>((set, get) => ({
         past: [...history.past, cloneProject(project)],
         future: history.future.slice(1),
       },
-      ui: { ...get().ui, fenceDraft: null, surfaceDraft: null, solarDraft: null, tool: 'select' },
+      ui: {
+        ...get().ui,
+        fenceDraft: null,
+        surfaceDraft: null,
+        solarDraft: null,
+        measureDraft: null,
+        measureOverlay: null,
+        tool: 'select',
+      },
     }))
   },
 
   setTool: (tool) =>
-    set((s) => ({
-      ui: {
-        ...s.ui,
-        tool,
-        fenceDraft: tool === 'fenceDraw' ? (s.ui.fenceDraft ?? emptyPolygonDraft()) : null,
-        surfaceDraft: tool === 'surfaceDraw' ? (s.ui.surfaceDraft ?? emptyPolygonDraft()) : null,
-        solarDraft: tool === 'solarDraw' ? (s.ui.solarDraft ?? emptyPolygonDraft()) : null,
-      },
-    })),
+    set((s) => {
+      const prev = s.ui.tool
+      const enterMeasure = tool === 'measureDraw' && prev !== 'measureDraw'
+      const leaveMeasure = tool !== 'measureDraw' && prev === 'measureDraw'
+      return {
+        ui: {
+          ...s.ui,
+          tool,
+          fenceDraft: tool === 'fenceDraw' ? (s.ui.fenceDraft ?? emptyPolygonDraft()) : null,
+          surfaceDraft: tool === 'surfaceDraw' ? (s.ui.surfaceDraft ?? emptyPolygonDraft()) : null,
+          solarDraft: tool === 'solarDraw' ? (s.ui.solarDraft ?? emptyPolygonDraft()) : null,
+          measureDraft:
+            tool === 'measureDraw'
+              ? enterMeasure
+                ? emptyPolygonDraft()
+                : (s.ui.measureDraft ?? emptyPolygonDraft())
+              : null,
+          measureOverlay: tool === 'measureDraw' ? s.ui.measureOverlay : leaveMeasure ? null : s.ui.measureOverlay,
+        },
+      }
+    }),
   setGizmoMode: (mode) => set((s) => ({ ui: { ...s.ui, gizmoMode: mode } })),
+
+  setFenceDrawShowTexture: (show) => set((s) => ({ ui: { ...s.ui, fenceDrawShowTexture: show } })),
 
   clearFenceDraft: () => set((s) => ({ ui: { ...s.ui, fenceDraft: null } })),
 
@@ -296,6 +366,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         heightM: 2.4,
         thicknessM: 0.08,
         color: '#9ca3af',
+        showTexture: ui.fenceDrawShowTexture,
       },
     } as PlacedObject
 
@@ -365,6 +436,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       semantic: { classType: 'surface', tags: ['terrain'] },
       surface: {
         path: { points: relPoints, closed: true },
+        extrudeDepthM: 0,
         color: '#4ade80',
         opacity: 0.38,
         showScatterFoliage: true,
@@ -460,6 +532,72 @@ export const useAppStore = create<AppState>((set, get) => ({
       ui: { ...ui, solarDraft: null, tool: 'select' },
     }))
   },
+
+  setMeasureDraftPreview: (xz) => {
+    const { ui, project } = get()
+    if (ui.tool !== 'measureDraw') return
+    const draft = ui.measureDraft ?? emptyPolygonDraft()
+    const g = project.grid
+    const next =
+      xz === null ? null : resolveFenceVertexXZ(xz[0], xz[1], g.sizeMeters, g.snapEnabled)
+    const prev = draft.preview
+    if (next !== null && prev !== null && next[0] === prev[0] && next[1] === prev[1]) return
+    if (next === null && prev === null) return
+    set((s) => ({ ui: { ...s.ui, measureDraft: { ...draft, preview: next } } }))
+  },
+
+  addMeasurePoint: (x, z) => {
+    const { ui, project } = get()
+    if (ui.tool !== 'measureDraw') return
+    const g = project.grid
+    const [sx, sz] = resolveFenceVertexXZ(x, z, g.sizeMeters, g.snapEnabled)
+    set((s) => {
+      if (s.ui.tool !== 'measureDraw') return {}
+      const prevDraft = s.ui.measureDraft ?? emptyPolygonDraft()
+      const clearOverlay = s.ui.measureOverlay !== null && prevDraft.points.length === 0
+      return {
+        ui: {
+          ...s.ui,
+          measureOverlay: clearOverlay ? null : s.ui.measureOverlay,
+          measureDraft: {
+            ...prevDraft,
+            points: [...prevDraft.points, [sx, sz]],
+            preview: [sx, sz],
+          },
+        },
+      }
+    })
+  },
+
+  finishMeasure: (opts) => {
+    const { ui } = get()
+    const draft = ui.measureDraft
+    if (!draft) return
+    const closed = opts?.closed ?? false
+    const minPts = closed ? 3 : 2
+    if (draft.points.length < minPts) return
+    if (!opts?.force && !closed) return
+
+    const pts = draft.points.map(([px, pz]) => [px, pz] as [number, number])
+    const pathLengthM = polylineLengthM(pts, closed)
+    const areaHa = closed && pts.length >= 3 ? polygonAreaHectares(pts) : null
+
+    set((s) => ({
+      ui: {
+        ...s.ui,
+        measureDraft: null,
+        measureOverlay: {
+          points: pts,
+          closed,
+          pathLengthM,
+          areaHa,
+        },
+      },
+    }))
+  },
+
+  clearMeasureDraft: () =>
+    set((s) => ({ ui: { ...s.ui, measureDraft: null, measureOverlay: null } })),
 
   scatterFoliageForSurface: (surfaceId) => {
     const { project } = get()
@@ -600,6 +738,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const clones: Record<Id, PlacedObject> = {}
     const newIds: Id[] = []
     const g = project.grid.sizeMeters
+    let objectsForNaming: Record<Id, PlacedObject> = { ...project.objects }
     for (const id of ids) {
       const original = project.objects[id]
       if (!original) continue
@@ -609,10 +748,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       const pos = opts?.inPlace
         ? o.transform.position
         : ([o.transform.position[0] + g, o.transform.position[1], o.transform.position[2] + g] as const)
+      const displayName = allocateDuplicateDisplayName(objectsForNaming, o.name)
       const moved = {
         ...o,
         id: newId,
-        name: `${o.name} Copy`,
+        name: displayName,
         transform: { ...o.transform, position: [...pos] as typeof o.transform.position },
       } as PlacedObject
       if (moved.kind === 'surface') {
@@ -627,6 +767,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         }
       }
       clones[newId] = moved
+      objectsForNaming = { ...objectsForNaming, [newId]: moved }
     }
     set(() => ({
       project: {

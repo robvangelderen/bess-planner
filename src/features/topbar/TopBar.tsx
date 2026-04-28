@@ -121,7 +121,11 @@ export function TopBar() {
           <div className="rounded-md border border-neutral-800 bg-neutral-950 shadow-xl">
             <div className="flex items-center justify-between border-b border-neutral-800 px-3 py-2">
               <div className="text-sm font-semibold">Load project</div>
-              <button className="text-xs text-neutral-400 hover:text-neutral-200" onClick={() => setShowLoad(false)}>
+              <button
+                type="button"
+                className="text-xs text-neutral-400 hover:text-neutral-200"
+                onClick={() => setShowLoad(false)}
+              >
                 Close
               </button>
             </div>
@@ -137,6 +141,7 @@ export function TopBar() {
                   <div className="grid gap-2">
                     {projects.map((p) => (
                       <button
+                        type="button"
                         key={p.id}
                         className="flex items-center justify-between rounded-md border border-neutral-800 bg-neutral-900 px-3 py-2 text-left hover:bg-neutral-800"
                         onClick={async () => {
@@ -168,7 +173,7 @@ export function TopBar() {
 
 function Button({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="rounded-md border border-neutral-800 bg-neutral-900 px-3 py-1.5 text-xs hover:bg-neutral-800">
+    <button type="button" onClick={onClick} className="rounded-md border border-neutral-800 bg-neutral-900 px-3 py-1.5 text-xs hover:bg-neutral-800">
       {children}
     </button>
   )

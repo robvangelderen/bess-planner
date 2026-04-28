@@ -12,6 +12,8 @@ export const REALISTIC_RENDER_NEGATIVE_PROMPT = [
   'signs with readable text, logos, watermarks, UI overlays',
   'changing camera angle, zoom, crop, rotation, fisheye, lens distortion',
   'cartoon flat shading unless requested',
+  'inventing new ground planes, berms, pads, foundations, or paved areas outside existing ground pixels',
+  'expanding user equipment footprints beyond object-mask white regions',
 ].join('; ')
 
 export function buildRealisticRenderUserPrompt(
@@ -54,4 +56,17 @@ export function buildRealisticRenderSystemPrompt(): string {
     'Never add elements that are not already implied by the input pixels.',
     'Never remove or move geometry; only refine appearance (PBR-like materials, shadows, subtle atmosphere).',
   ].join(' ')
+}
+
+/** Appended when the client sends depth / ID / mask / normals passes alongside the beauty frame. */
+export function buildStructuredGeometryPassInstructions(): string {
+  return [
+    'STRUCTURED GEOMETRY PASSES (additional aligned images after the beauty frame):',
+    '- Depth: encodes scene depth — use only for 3D relationships and occlusion; silhouettes must still match the beauty image pixel-for-pixel.',
+    '- Object-ID (crypto matte): each distinct flat color = exactly one placed object instance in this project. Distinct color count = object instance count (permit-critical). Never merge/split instances; never introduce a new color/object.',
+    '- Object mask: white = user-placed equipment pixels only; black = ground, aerial imagery, grid, helpers. Do not add new white regions; do not remove white.',
+    '- Normals: surface orientation for materials only — do not change topology or outlines.',
+    'Ground (mask black): keep aerial / base ground functionally the same — no new roads, pads, berms, or painted terrain features; only subtle enhancement of existing pixels.',
+    'User-placed objects (mask white): richer photorealistic materials and lighting are encouraged; counts, footprints, spacing, and silhouettes must match the beauty frame.',
+  ].join('\n')
 }

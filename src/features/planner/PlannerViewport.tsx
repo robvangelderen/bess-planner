@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useAppStore } from '@/store/store'
 import { SceneObjects } from '@/features/planner/SceneObjects'
@@ -9,6 +9,8 @@ import { PlannerInteractionLayer } from '@/features/planner/PlannerInteractionLa
 import { FenceDraftPreview } from '@/features/planner/tools/FenceDraftPreview'
 import { SurfaceDraftPreview } from '@/features/planner/tools/SurfaceDraftPreview'
 import { SolarDraftPreview } from '@/features/planner/tools/SolarDraftPreview'
+import { MeasureDraftPreview } from '@/features/planner/tools/MeasureDraftPreview'
+import { MeasureToolHud } from '@/features/planner/MeasureToolHud'
 import { usePlannerDrop } from '@/features/planner/hooks/usePlannerDrop'
 import { usePlannerShortcuts } from '@/features/planner/hooks/usePlannerShortcuts'
 import type { Id } from '@/types/domain'
@@ -27,7 +29,6 @@ export function PlannerViewport() {
 
   const [orbitEnabled, setOrbitEnabled] = useState(true)
   const orbitRef = useRef<any>(null)
-  const domRef = useRef<HTMLElement | null>(null)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const interacting = useAppStore((s) => s.ui.interacting)
   const orbitTarget = useAppStore((s) => s.ui.orbitTarget)
@@ -43,63 +44,6 @@ export function PlannerViewport() {
     }
     return { orthographic: false as const }
   }, [cameraMode])
-
-  useEffect(() => {
-    const el = domRef.current
-    const controls = orbitRef.current
-    if (!el || !controls) return
-
-    // 3ds Max-ish:
-    // - Pan: MMB drag
-    // - Orbit: Alt + MMB drag
-    // - Zoom: wheel
-    const PAN = THREE.MOUSE.PAN
-    const ROTATE = THREE.MOUSE.ROTATE
-
-    // LMB should be for selection/marquee. Use MMB/RMB for navigation.
-    // Map RMB to rotate for easy 360 inspection (zoom stays on wheel).
-    controls.mouseButtons = { LEFT: ROTATE, MIDDLE: PAN, RIGHT: ROTATE }
-
-    // We'll selectively enable controls based on mouse button so LMB remains "select".
-    const onPointerDown = (e: PointerEvent) => {
-      // button: 0 left, 1 middle, 2 right
-      if (e.button === 0) {
-        controls.enabled = false
-        return
-      }
-      controls.enabled = orbitEnabled
-      // For Max: Alt+MMB = orbit, MMB = pan.
-      if (e.button === 1) {
-        controls.mouseButtons.MIDDLE = e.altKey ? ROTATE : PAN
-      }
-    }
-    const onPointerUp = () => {
-      controls.enabled = orbitEnabled
-      controls.mouseButtons.MIDDLE = PAN
-    }
-    const onWindowPointerDown = (e: PointerEvent) => {
-      // If user clicks UI (gear, panels), make sure we don't leave controls disabled.
-      if (e.button === 0) controls.enabled = orbitEnabled
-    }
-    const onContextMenu = (e: MouseEvent) => {
-      // prevent RMB context menu inside viewport (used for nav + fence quick-finish)
-      e.preventDefault()
-    }
-
-    el.addEventListener('pointerdown', onPointerDown)
-    el.addEventListener('contextmenu', onContextMenu)
-    // Use window-level pointerup so controls don't get stuck disabled
-    window.addEventListener('pointerdown', onWindowPointerDown)
-    window.addEventListener('pointerup', onPointerUp)
-    window.addEventListener('pointercancel', onPointerUp)
-    return () => {
-      el.removeEventListener('pointerdown', onPointerDown)
-      el.removeEventListener('contextmenu', onContextMenu)
-      window.removeEventListener('pointerdown', onWindowPointerDown)
-      window.removeEventListener('pointerup', onPointerUp)
-      window.removeEventListener('pointercancel', onPointerUp)
-    }
-  }, [orbitEnabled])
 
   useEffect(() => {
     const controls = orbitRef.current
@@ -130,9 +74,8 @@ export function PlannerViewport() {
             ? ({ position: [0, 80, 0], near: 0.1, far: 2000, zoom: 12 } as any)
             : ({ position: [0, 80, 80], near: 0.1, far: 2000, fov: 50 } as any)
         }
-        onCreated={({ gl, camera }) => {
+        onCreated={({ camera }) => {
           camera.lookAt(0, 0, 0)
-          domRef.current = gl.domElement
         }}
         onPointerMissed={() => {
           if (tool !== 'select') return
@@ -151,6 +94,7 @@ export function PlannerViewport() {
         {tool === 'fenceDraw' ? <FenceDraftPreview /> : null}
         {tool === 'surfaceDraw' ? <SurfaceDraftPreview /> : null}
         {tool === 'solarDraw' ? <SolarDraftPreview /> : null}
+        {tool === 'measureDraw' ? <MeasureDraftPreview /> : null}
         <OrbitTargetFollower orbitRef={orbitRef} />
         <OrbitControls
           ref={orbitRef as any}
@@ -158,7 +102,7 @@ export function PlannerViewport() {
           makeDefault
           enableDamping
           dampingFactor={0.12}
-          enableRotate
+          enableRotate={tool === 'select'}
           enableZoom
           enablePan
           screenSpacePanning
@@ -169,9 +113,12 @@ export function PlannerViewport() {
           minPolarAngle={fullOrbit ? 0.001 : 0.02}
           target={[0, 0, 0]}
         />
+        <OrbitMouseBindings />
+        <ViewportBlockContextMenu />
       </Canvas>
 
       <ViewportHint />
+      <MeasureToolHud />
       <ViewportSnapshotButton />
       <ViewportControlsHelp />
     </div>
@@ -179,6 +126,42 @@ export function PlannerViewport() {
 }
 
 /** HTML5 drag/drop must read the live R3F camera (orbit moves it); `onCreated` captured a stale camera and raycasts missed the ground. */
+/**
+ * Pan with LMB, orbit with RMB, dolly with MMB; wheel zoom is default on OrbitControls.
+ * Re-applies when the active tool changes in case OrbitControls resets bindings.
+ */
+function OrbitMouseBindings() {
+  const tool = useAppStore((s) => s.ui.tool)
+  const controls = useThree((s) => s.controls) as {
+    mouseButtons?: { LEFT: number; MIDDLE: number; RIGHT: number }
+  } | null
+
+  useLayoutEffect(() => {
+    const c = controls
+    if (!c?.mouseButtons) return
+    c.mouseButtons = {
+      LEFT: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.ROTATE,
+    }
+  }, [controls, tool])
+
+  return null
+}
+
+function ViewportBlockContextMenu() {
+  const gl = useThree((s) => s.gl)
+  useEffect(() => {
+    const el = gl.domElement
+    const fn = (e: MouseEvent) => {
+      e.preventDefault()
+    }
+    el.addEventListener('contextmenu', fn)
+    return () => el.removeEventListener('contextmenu', fn)
+  }, [gl])
+  return null
+}
+
 function PlannerHtmlDropBinder() {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
@@ -240,16 +223,18 @@ function ViewportHint() {
     tool === 'fenceDraw'
       ? 'Fence tool: click points, press Enter to finish, Esc to cancel.'
       : tool === 'surfaceDraw'
-        ? 'Surface tool: click at least 3 corners, close on first point or Enter / RMB to finish. Esc cancels.'
+        ? 'Surface tool: click at least 3 corners, close on first point or Enter / RMB to finish. Scatter foliage in Properties. Esc cancels.'
         : tool === 'solarDraw'
           ? 'Solar area tool: click corners of the pad, close on first point or Enter / RMB. Panels fill inside the shape.'
-          : selectedCount > 0
-        ? `Selected: ${selectedCount}${primaryId ? ` (${primaryId})` : ''}. Drag gizmo to move/rotate${selectedCount > 1 ? ' (all selected move together)' : ''}.`
-        : 'Drag assets in from the left. Click to select. Shift+click adds to selection; Ctrl/Cmd+click removes.'
+          : tool === 'measureDraw'
+            ? 'Measure: click path vertices on the ground. Snap to first point (≥3) or Enter to close — area in hectares. RMB finishes an open path. Esc exits.'
+            : selectedCount > 0
+              ? `Selected: ${selectedCount}${primaryId ? ` (${primaryId})` : ''}. Drag gizmo to move/rotate${selectedCount > 1 ? ' (all selected move together)' : ''}.`
+              : 'Drag assets in from the left. LMB click to select (Shift/Ctrl multi-select). LMB drag on empty space pans; RMB drag orbits; wheel zooms.'
 
   const sub =
     topDown && cameraRig !== 'free' && tool === 'select'
-      ? 'Top view is on — turn it off in the bottom bar, or set Camera → Free in the gear menu, for full pitch orbit.'
+      ? 'Planner top-down framing is on for this project — set Camera → Free in the gear menu for full pitch orbit.'
       : null
 
   return (
